@@ -26,20 +26,30 @@ uint8_t *ReadImage(std::string &path,uint32_t &imageWidth, uint32_t &imageHeight
     return pixels; 
 }
 
+void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
+    if(pixels == nullptr){
+        return;
+    }
+
+    const int stride = w * STBI_rgb_alpha;
+    stbi_write_png("output.png", w, h, STBI_rgb_alpha, pixels, stride);
+}
+
 int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
-    const uint32_t size = w * h * STBI_rgb_alpha;
+    const uint32_t ChannelCount = 4; //RGBA
+    const uint32_t size = w * h * ChannelCount;
     uint8_t *outputPixels = new uint8_t[size];
 
     memcpy(outputPixels, pixels, size);
-    const int stride = w * STBI_rgb_alpha;
+    const int stride = w * ChannelCount;
 
     auto start = std::chrono::steady_clock::now();
 
     for(int j = 0; j < h ;j++){
         for(int i = 0 ; i < w; i++){
-            uint8_t r = outputPixels[j * stride + i * STBI_rgb_alpha + 0];
-            uint8_t g = outputPixels[j * stride + i * STBI_rgb_alpha + 1];
-            uint8_t b = outputPixels[j * stride + i * STBI_rgb_alpha + 2];
+            uint8_t r = outputPixels[j * stride + i * ChannelCount + 0];
+            uint8_t g = outputPixels[j * stride + i * ChannelCount + 1];
+            uint8_t b = outputPixels[j * stride + i * ChannelCount + 2];
             // uint8_t a = outputPixels[j * stride + i * STBI_rgb_alpha + 3];
 
             uint8_t gray = static_cast<uint8_t>(
@@ -48,9 +58,9 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
                 0.114f * b
             );
 
-            outputPixels[j * stride + i * STBI_rgb_alpha + 0] = gray;
-            outputPixels[j * stride + i * STBI_rgb_alpha + 1] = gray;
-            outputPixels[j * stride + i * STBI_rgb_alpha + 2] = gray;
+            outputPixels[j * stride + i * ChannelCount + 0] = gray;
+            outputPixels[j * stride + i * ChannelCount + 1] = gray;
+            outputPixels[j * stride + i * ChannelCount + 2] = gray;
         }//end for i
     }//end for j
 
@@ -58,8 +68,7 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
     std::cout << "CPU time: " << elapsed << " us\n";
     
-    stbi_write_png("output.png", w, h, STBI_rgb_alpha, outputPixels, stride);
-
+    WritePixelToPngFile(outputPixels, w, h);
     delete[] outputPixels;
     return OK;
 }

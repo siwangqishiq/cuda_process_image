@@ -26,29 +26,39 @@ uint8_t *ReadImage(std::string &path,uint32_t &imageWidth, uint32_t &imageHeight
     return pixels; 
 }
 
-__global__ void cudaProcess(const uint32_t width, const uint32_t height, uint8_t *input, uint32_t N){
+__global__ void cudaProcess(const uint32_t width, const uint32_t height, uint8_t *pixels, uint32_t N){
     
 }
 
 int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
-    const uint32_t size = w * h * STBI_rgb_alpha;
-    uint8_t *outputPixels = new uint8_t[size];
+    const uint32_t channelCount = 4;
+    const uint32_t size = w * h * channelCount;
 
-    memcpy(outputPixels, pixels, size);
-    const int stride = w * STBI_rgb_alpha;
 
-    auto start = std::chrono::steady_clock::now();
+    // memcpy(outputPixels, pixels, size);
+    // const int stride = w * STBI_rgb_alpha;
+
+    // auto start = std::chrono::steady_clock::now();
     
-    //TODO cuda Kernel
+    // //TODO cuda Kernel
 
-    auto end = std::chrono::steady_clock::now();
-    auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
-    std::cout << "GPU cost time: " << elapsed << " us\n";
+    // auto end = std::chrono::steady_clock::now();
+    // auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
+    // std::cout << "GPU cost time: " << elapsed << " us\n";
 
-    stbi_write_png("output.png", w, h, STBI_rgb_alpha, outputPixels, stride);
+    // stbi_write_png("output.png", w, h, STBI_rgb_alpha, outputPixels, stride);
 
-    delete[] outputPixels;
+    // delete[] outputPixels;
     return OK;
+}
+
+void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
+    if(pixels == nullptr){
+        return;
+    }
+
+    const int stride = w * STBI_rgb_alpha;
+    stbi_write_png("output.png", w, h, STBI_rgb_alpha, pixels, stride);
 }
 
 int main(int argc , char *argv[]){
