@@ -6,16 +6,36 @@
 #include <cmath>
 #include <chrono>
 #include <cstdlib>
-#include <algorithm>
+#include <cstring>
 
+// stb_image
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
+// stb_image_write
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-const int MAX_RADIUS = 15;
-const int MAX_KERNEL_SIZE = MAX_RADIUS * 2 + 1;
+// ------------------------------------------------------------
+// Configuration
+// ------------------------------------------------------------
+
+#define MAX_RADIUS 15
+#define MAX_KERNEL_SIZE (MAX_RADIUS * 2 + 1)
+
+// ------------------------------------------------------------
+// CUDA error checking
+// ------------------------------------------------------------
+
+bool CheckCuda(cudaError_t error, const char* operation) {
+    if (error != cudaSuccess) {
+        std::cerr << operation << " failed: "
+                  << cudaGetErrorString(error) << std::endl;
+        return false;
+    }
+
+    return true;
+}
 
 // ------------------------------------------------------------
 // Image utilities
@@ -33,8 +53,13 @@ uint8_t* ReadImage(const char* filename, int& width, int& height) {
     );
 
     if (!pixels) {
-        std::cerr << "Failed to load image: " << filename << std::endl;
+        std::cerr << "Failed to load image: "
+                  << filename << std::endl;
+        return nullptr;
     }
+
+    std::cout << "Loaded image: "
+              << width << " x " << height << std::endl;
 
     return pixels;
 }
@@ -45,11 +70,26 @@ bool WriteImage(
     int width,
     int height
 ) {
-    return stbi_write_png(filename, width, height, 4, pixels, width * 4) != 0;
+    const int result = stbi_write_png(
+        filename,
+        width,
+        height,
+        4,
+        pixels,
+        width * 4
+    );
+
+    if (!result) {
+        std::cerr << "Failed to write image: "
+                  << filename << std::endl;
+        return false;
+    }
+
+    return true;
 }
 
 // ------------------------------------------------------------
-// Gaussian kernel
+// Generate Gaussian kernel
 // ------------------------------------------------------------
 
 void GenerateGaussianKernel(
@@ -67,13 +107,15 @@ void GenerateGaussianKernel(
                 -(x * x + y * y) / (2.0f * sigma * sigma)
             );
 
-            const int index = (y + radius) * kernelSize + (x + radius);
+            const int index =
+                (y + radius) * kernelSize + (x + radius);
 
             kernel[index] = value;
             sum += value;
         }
     }
 
+    // Normalize Gaussian kernel
     for (int i = 0; i < kernelSize * kernelSize; ++i) {
         kernel[i] /= sum;
     }
@@ -106,12 +148,15 @@ void ProcessImageCPU(
                     int px = x + kx;
                     int py = y + ky;
 
+                    // Clamp boundary
                     if (px < 0) px = 0;
                     if (px >= width) px = width - 1;
+
                     if (py < 0) py = 0;
                     if (py >= height) py = height - 1;
 
-                    const int pixelIndex = (py * width + px) * 4;
+                    const size_t pixelIndex =
+                        (static_cast<size_t>(py) * width + px) * 4;
 
                     const int kernelIndex =
                         (ky + radius) * kernelSize + (kx + radius);
@@ -124,11 +169,14 @@ void ProcessImageCPU(
                 }
             }
 
-            const int outputIndex = (y * width + x) * 4;
+            const size_t outputIndex =
+                (static_cast<size_t>(y) * width + x) * 4;
 
             output[outputIndex] = static_cast<uint8_t>(r);
             output[outputIndex + 1] = static_cast<uint8_t>(g);
             output[outputIndex + 2] = static_cast<uint8_t>(b);
+
+            // Preserve alpha
             output[outputIndex + 3] = input[outputIndex + 3];
         }
     }
@@ -138,11 +186,12 @@ void ProcessImageCPU(
     const double elapsed =
         std::chrono::duration<double, std::milli>(end - start).count();
 
-    std::cout << "CPU time: " << elapsed << " ms" << std::endl;
+    std::cout << "CPU time: "
+              << elapsed << " ms" << std::endl;
 }
 
 // ------------------------------------------------------------
-// CUDA Gaussian blur
+// CUDA Gaussian blur kernel
 // ------------------------------------------------------------
 
 __global__ void cudaGaussianBlur(
@@ -154,7 +203,9 @@ __global__ void cudaGaussianBlur(
     int radius
 ) {
     const int tid = blockIdx.x * blockDim.x + threadIdx.x;
+
     const int stride = blockDim.x * gridDim.x;
+
     const int totalPixels = width * height;
 
     const int kernelSize = radius * 2 + 1;
@@ -172,12 +223,15 @@ __global__ void cudaGaussianBlur(
                 int px = x + kx;
                 int py = y + ky;
 
+                // Clamp boundary
                 if (px < 0) px = 0;
                 if (px >= width) px = width - 1;
+
                 if (py < 0) py = 0;
                 if (py >= height) py = height - 1;
 
-                const int pixelIndex = (py * width + px) * 4;
+                const size_t pixelIndex =
+                    (static_cast<size_t>(py) * width + px) * 4;
 
                 const int kernelIndex =
                     (ky + radius) * kernelSize + (kx + radius);
@@ -190,31 +244,19 @@ __global__ void cudaGaussianBlur(
             }
         }
 
-        const int outputIndex = i * 4;
+        const size_t outputIndex = static_cast<size_t>(i) * 4;
 
         output[outputIndex] = static_cast<uint8_t>(r);
         output[outputIndex + 1] = static_cast<uint8_t>(g);
         output[outputIndex + 2] = static_cast<uint8_t>(b);
+
+        // Preserve alpha
         output[outputIndex + 3] = input[outputIndex + 3];
     }
 }
 
 // ------------------------------------------------------------
-// CUDA error checking
-// ------------------------------------------------------------
-
-bool CheckCuda(cudaError_t error, const char* operation) {
-    if (error != cudaSuccess) {
-        std::cerr << operation << " failed: "
-                  << cudaGetErrorString(error) << std::endl;
-        return false;
-    }
-
-    return true;
-}
-
-// ------------------------------------------------------------
-// CUDA processing
+// CUDA image processing
 // ------------------------------------------------------------
 
 bool ProcessImageCUDA(
@@ -225,10 +267,13 @@ bool ProcessImageCUDA(
     const float* kernel,
     int radius
 ) {
-    const size_t imageSize =
-        static_cast<size_t>(width) * height * 4;
+    const size_t pixelCount =
+        static_cast<size_t>(width) * height;
+
+    const size_t imageSize = pixelCount * 4;
 
     const int kernelSize = radius * 2 + 1;
+
     const size_t kernelBytes =
         static_cast<size_t>(kernelSize) * kernelSize * sizeof(float);
 
@@ -236,32 +281,74 @@ bool ProcessImageCUDA(
     uint8_t* deviceOutput = nullptr;
     float* deviceKernel = nullptr;
 
-    cudaError_t ret = cudaMalloc(&deviceInput, imageSize);
-    if (!CheckCuda(ret, "cudaMalloc input")) goto cleanup;
+    cudaError_t ret = cudaMalloc(
+        reinterpret_cast<void**>(&deviceInput),
+        imageSize
+    );
 
-    ret = cudaMalloc(&deviceOutput, imageSize);
-    if (!CheckCuda(ret, "cudaMalloc output")) goto cleanup;
+    if (!CheckCuda(ret, "cudaMalloc deviceInput")) {
+        goto cleanup;
+    }
 
-    ret = cudaMalloc(&deviceKernel, kernelBytes);
-    if (!CheckCuda(ret, "cudaMalloc kernel")) goto cleanup;
+    ret = cudaMalloc(
+        reinterpret_cast<void**>(&deviceOutput),
+        imageSize
+    );
 
-    ret = cudaMemcpy(deviceInput, input, imageSize, cudaMemcpyHostToDevice);
-    if (!CheckCuda(ret, "cudaMemcpy input")) goto cleanup;
+    if (!CheckCuda(ret, "cudaMalloc deviceOutput")) {
+        goto cleanup;
+    }
 
-    ret = cudaMemcpy(deviceKernel, kernel, kernelBytes, cudaMemcpyHostToDevice);
-    if (!CheckCuda(ret, "cudaMemcpy kernel")) goto cleanup;
+    ret = cudaMalloc(
+        reinterpret_cast<void**>(&deviceKernel),
+        kernelBytes
+    );
+
+    if (!CheckCuda(ret, "cudaMalloc deviceKernel")) {
+        goto cleanup;
+    }
+
+    // Host -> Device
+    ret = cudaMemcpy(
+        deviceInput,
+        input,
+        imageSize,
+        cudaMemcpyHostToDevice
+    );
+
+    if (!CheckCuda(ret, "cudaMemcpy input")) {
+        goto cleanup;
+    }
+
+    ret = cudaMemcpy(
+        deviceKernel,
+        kernel,
+        kernelBytes,
+        cudaMemcpyHostToDevice
+    );
+
+    if (!CheckCuda(ret, "cudaMemcpy kernel")) {
+        goto cleanup;
+    }
 
     {
         const int blockSize = 256;
-        const int gridSize = (width * height + blockSize - 1) / blockSize;
+
+        const int gridSize = static_cast<int>(
+            (pixelCount + blockSize - 1) / blockSize
+        );
 
         cudaEvent_t startEvent;
         cudaEvent_t stopEvent;
 
         ret = cudaEventCreate(&startEvent);
-        if (!CheckCuda(ret, "cudaEventCreate start")) goto cleanup;
+
+        if (!CheckCuda(ret, "cudaEventCreate start")) {
+            goto cleanup;
+        }
 
         ret = cudaEventCreate(&stopEvent);
+
         if (!CheckCuda(ret, "cudaEventCreate stop")) {
             cudaEventDestroy(startEvent);
             goto cleanup;
@@ -298,19 +385,34 @@ bool ProcessImageCUDA(
 
         float kernelTime = 0.0f;
 
-        ret = cudaEventElapsedTime(&kernelTime, startEvent, stopEvent);
+        ret = cudaEventElapsedTime(
+            &kernelTime,
+            startEvent,
+            stopEvent
+        );
 
         cudaEventDestroy(startEvent);
         cudaEventDestroy(stopEvent);
 
-        if (!CheckCuda(ret, "cudaEventElapsedTime")) goto cleanup;
+        if (!CheckCuda(ret, "cudaEventElapsedTime")) {
+            goto cleanup;
+        }
 
         std::cout << "CUDA kernel time: "
                   << kernelTime << " ms" << std::endl;
     }
 
-    ret = cudaMemcpy(output, deviceOutput, imageSize, cudaMemcpyDeviceToHost);
-    if (!CheckCuda(ret, "cudaMemcpy output")) goto cleanup;
+    // Device -> Host
+    ret = cudaMemcpy(
+        output,
+        deviceOutput,
+        imageSize,
+        cudaMemcpyDeviceToHost
+    );
+
+    if (!CheckCuda(ret, "cudaMemcpy output")) {
+        goto cleanup;
+    }
 
 cleanup:
 
@@ -327,7 +429,8 @@ cleanup:
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cout << "Usage: cuda_blur <image_path>" << std::endl;
+        std::cout << "Usage: cuda_process_image <image_path>"
+                  << std::endl;
         return 1;
     }
 
@@ -336,7 +439,15 @@ int main(int argc, char** argv) {
 
     uint8_t* input = ReadImage(argv[1], width, height);
 
-    if (!input) return 1;
+    if (!input) {
+        return 1;
+    }
+
+    if (width <= 0 || height <= 0) {
+        std::cerr << "Invalid image dimensions." << std::endl;
+        stbi_image_free(input);
+        return 1;
+    }
 
     const size_t imageSize =
         static_cast<size_t>(width) * height * 4;
@@ -344,6 +455,7 @@ int main(int argc, char** argv) {
     uint8_t* cpuOutput = new uint8_t[imageSize];
     uint8_t* cudaOutput = new uint8_t[imageSize];
 
+    // Gaussian parameters
     const int radius = 15;
     const float sigma = 5.0f;
 
@@ -351,10 +463,10 @@ int main(int argc, char** argv) {
 
     GenerateGaussianKernel(kernel, radius, sigma);
 
-    std::cout << "Image: " << width << " x " << height << std::endl;
     std::cout << "Gaussian radius: " << radius << std::endl;
     std::cout << "Gaussian sigma: " << sigma << std::endl;
 
+    // CPU
     std::cout << "\nRunning CPU..." << std::endl;
 
     ProcessImageCPU(
@@ -366,9 +478,11 @@ int main(int argc, char** argv) {
         radius
     );
 
+    // CUDA
     std::cout << "\nRunning CUDA..." << std::endl;
 
-    const auto cudaStart = std::chrono::high_resolution_clock::now();
+    const auto cudaStart =
+        std::chrono::high_resolution_clock::now();
 
     const bool success = ProcessImageCUDA(
         input,
@@ -379,12 +493,16 @@ int main(int argc, char** argv) {
         radius
     );
 
-    const auto cudaEnd = std::chrono::high_resolution_clock::now();
+    const auto cudaEnd =
+        std::chrono::high_resolution_clock::now();
 
     if (!success) {
+        std::cerr << "CUDA processing failed." << std::endl;
+
         stbi_image_free(input);
         delete[] cpuOutput;
         delete[] cudaOutput;
+
         return 1;
     }
 
@@ -396,10 +514,13 @@ int main(int argc, char** argv) {
     std::cout << "CUDA total time: "
               << cudaTotalTime << " ms" << std::endl;
 
+    // Save output
     WriteImage("output_cpu.png", cpuOutput, width, height);
     WriteImage("output_cuda.png", cudaOutput, width, height);
 
+    // Cleanup
     stbi_image_free(input);
+
     delete[] cpuOutput;
     delete[] cudaOutput;
 
