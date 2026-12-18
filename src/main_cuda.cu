@@ -80,6 +80,17 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     cudaDeviceSynchronize();
 
     ret = cudaMemcpy(pixels, devicePixels, byteSize, cudaMemcpyDeviceToHost);
+    if(ret != cudaSuccess){
+        std::cerr << "cuda memory cpy failed\n";
+        return FAIL;
+    }
+
+    ret = cudaFree(devicePixels);
+    if(ret != cudaSuccess){
+        std::cerr << "cuda free device pixels failed\n";
+        return FAIL;
+    }
+
     return OK;
 }
 
