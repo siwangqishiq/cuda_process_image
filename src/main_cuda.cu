@@ -40,7 +40,7 @@ __global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint
     const uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
     const uint32_t N = width * height;
     const uint32_t stride = blockDim.x * gridDim.x;
-    
+
     for(uint32_t i = tid; i < N; i += stride){
         const uint32_t rgba = pixels[i];
 
@@ -94,7 +94,7 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     // dim3 gridDim = {1,1,1};
     // dim3 blockDim = {1,1,1};
     
-    cudaGrayFilter<<<blockSize, gridSize>>>(w,h, deviceInputPixels , deviceOuputPixels);
+    cudaGrayFilter<<<gridSize, blockSize>>>(w,h, deviceInputPixels , deviceOuputPixels);
     cudaDeviceSynchronize();
 
     ret = cudaMemcpy(pixels, deviceOuputPixels, byteSize, cudaMemcpyDeviceToHost);
