@@ -37,27 +37,36 @@ void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
 }
 
 __global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint32_t *pixels, uint32_t *output){
+    const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
     const uint32_t N = width * height;
-    for(size_t i = 0 ; i < N ; i++){
-        const uint32_t rgba = pixels[i];
 
-        uint32_t r = (rgba >> 0) & 0xFF;
-        uint32_t g = (rgba >> 8) & 0xFF;
-        uint32_t b = (rgba >> 16) & 0xFF;
-        uint32_t a = (rgba >> 24) & 0xFF;
+    if (idx >= N) {
+        return;
+    }
 
-        uint32_t gray = static_cast<uint32_t>(
-            0.299f * r +
-            0.587f * g +
-            0.114f * b
-        );
+    const uint32_t rgba = pixels[idx];
 
-        output[i] = (a << 24)|(gray << 16)|(gray << 8)| gray;
-	// output[i] = (r << 24) | (g << 16) | (b << 8) | a;
-    }//end for i
+    uint32_t r = (rgba >> 0) & 0xFF;
+    uint32_t g = (rgba >> 8) & 0xFF;
+    uint32_t b = (rgba >> 16) & 0xFF;
+    uint32_t a = (rgba >> 24) & 0xFF;
+
+    uint32_t gray = static_cast<uint32_t>(
+        0.299f * r +
+        0.587f * g +
+        0.114f * b
+    );
+
+    output[idx] = (a << 24)|(gray << 16)|(gray << 8)| gray;
 }
 
 int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
+    const uint32_t blockSize = 256;
+    const uint32_t gridSize = (w * h + blockSize - 1) / blockSize;
+
+    std::cout << "gridSize " << gridSize << " blockSize " << blockSize 
+            << " total " << (blockSize * gridSize) << "\n";
+
     auto start = std::chrono::steady_clock::now();
 
     const uint32_t channelCount = 4;
@@ -83,10 +92,10 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
         return FAIL;
     }
 
-    dim3 gridDim = {1,1,1};
-    dim3 blockDim = {1,1,1};
+    // dim3 gridDim = {1,1,1};
+    // dim3 blockDim = {1,1,1};
     
-    cudaGrayFilter<<<gridDim, blockDim>>>(w,h, deviceInputPixels , deviceOuputPixels);
+    cudaGrayFilter<<<blockSize, gridSize>>>(w,h, deviceInputPixels , deviceOuputPixels);
     cudaDeviceSynchronize();
 
     ret = cudaMemcpy(pixels, deviceOuputPixels, byteSize, cudaMemcpyDeviceToHost);
@@ -105,7 +114,7 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     auto end = std::chrono::steady_clock::now();
     auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
     std::cout << "CPU time: " << elapsed << " us\n";
-    
+
     return OK;
 }
 
