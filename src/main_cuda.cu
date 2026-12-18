@@ -37,27 +37,26 @@ void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
 }
 
 __global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint32_t *pixels, uint32_t *output){
-    const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+    const uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
     const uint32_t N = width * height;
+    const uint32_t stride = blockDim.x * gridDim.x;
+    
+    for(uint32_t i = tid; i < N; i += stride){
+        const uint32_t rgba = pixels[i];
 
-    if (idx >= N) {
-        return;
+        uint32_t r = (rgba >> 0) & 0xFF;
+        uint32_t g = (rgba >> 8) & 0xFF;
+        uint32_t b = (rgba >> 16) & 0xFF;
+        uint32_t a = (rgba >> 24) & 0xFF;
+
+        uint32_t gray = static_cast<uint32_t>(
+            0.299f * r +
+            0.587f * g +
+            0.114f * b
+        );
+
+        output[i] = (a << 24)|(gray << 16)|(gray << 8)| gray;
     }
-
-    const uint32_t rgba = pixels[idx];
-
-    uint32_t r = (rgba >> 0) & 0xFF;
-    uint32_t g = (rgba >> 8) & 0xFF;
-    uint32_t b = (rgba >> 16) & 0xFF;
-    uint32_t a = (rgba >> 24) & 0xFF;
-
-    uint32_t gray = static_cast<uint32_t>(
-        0.299f * r +
-        0.587f * g +
-        0.114f * b
-    );
-
-    output[idx] = (a << 24)|(gray << 16)|(gray << 8)| gray;
 }
 
 int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
