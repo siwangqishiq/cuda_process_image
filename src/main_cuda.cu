@@ -41,10 +41,10 @@ __global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint
     for(size_t i = 0 ; i < N ; i++){
         const uint32_t rgba = pixels[i];
 
-        uint8_t r = (rgba >> 24) & 0xFF;
-        uint8_t g = (rgba >> 16) & 0xFF;
-        uint8_t b = (rgba >> 8) & 0xFF;
-        uint8_t a = (rgba) & 0xFF;
+        uint8_t a = (rgba >> 24) & 0xFF;
+        uint8_t b = (rgba >> 16) & 0xFF;
+        uint8_t g = (rgba >> 8) & 0xFF;
+        uint8_t r = (rgba) & 0xFF;
 
         uint32_t gray = static_cast<uint32_t>(
             0.299f * r +
