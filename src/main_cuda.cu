@@ -36,7 +36,7 @@ void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     stbi_write_png("output.png", w, h, STBI_rgb_alpha, pixels, stride);
 }
 
-__global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint32_t *pixels){
+__global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint32_t *pixels, uint32_t *output){
     const uint32_t N = width * height;
     for(size_t i = 0 ; i < N ; i++){
         const uint32_t rgba = pixels[i];
@@ -52,7 +52,7 @@ __global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint
             0.114f * b + 0.5f
         );
 
-        pixels[i] = (gray << 24)|(gray << 16)|(gray << 8)|a;
+        output[i] = (gray << 24)|(gray << 16)|(gray << 8)|a;
     }//end for i
 }
 
@@ -60,14 +60,21 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     const uint32_t channelCount = 4;
     const uint32_t byteSize = w * h * channelCount; //总字节空间数
 
-    uint32_t *devicePixels;
-    auto ret = cudaMalloc(&devicePixels, byteSize);
+    uint32_t *deviceInputPixels;
+    auto ret = cudaMalloc(&deviceInputPixels, byteSize);
     if(ret != cudaSuccess){
         std::cerr << "cuda malloc failed\n";
         return FAIL;
     }
 
-    ret = cudaMemcpy(devicePixels, pixels, byteSize, cudaMemcpyHostToDevice);
+    uint32_t *deviceOuputPixels;
+    ret = cudaMalloc(&deviceOuputPixels, byteSize);
+    if(ret != cudaSuccess){
+        std::cerr << "cuda malloc output pixels failed\n";
+        return FAIL;
+    }
+
+    ret = cudaMemcpy(deviceInputPixels, pixels, byteSize, cudaMemcpyHostToDevice);
     if(ret != cudaSuccess){
         std::cerr << "cuda memory copy failed\n";
         return FAIL;
@@ -76,16 +83,17 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     dim3 gridDim = {1,1,1};
     dim3 blockDim = {1,1,1};
     
-    cudaGrayFilter<<<gridDim, blockDim>>>(w,h, devicePixels);
+    cudaGrayFilter<<<gridDim, blockDim>>>(w,h, deviceInputPixels , deviceOuputPixels);
     cudaDeviceSynchronize();
 
-    ret = cudaMemcpy(pixels, devicePixels, byteSize, cudaMemcpyDeviceToHost);
+    ret = cudaMemcpy(pixels, deviceOuputPixels, byteSize, cudaMemcpyDeviceToHost);
     if(ret != cudaSuccess){
         std::cerr << "cuda memory cpy failed\n";
         return FAIL;
     }
 
-    ret = cudaFree(devicePixels);
+    ret = cudaFree(deviceInputPixels);
+    ret = cudaFree(deviceOuputPixels);
     if(ret != cudaSuccess){
         std::cerr << "cuda free device pixels failed\n";
         return FAIL;
