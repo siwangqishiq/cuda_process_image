@@ -58,6 +58,8 @@ __global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint
 }
 
 int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
+    auto start = std::chrono::steady_clock::now();
+
     const uint32_t channelCount = 4;
     const uint32_t byteSize = w * h * channelCount; //总字节空间数
 
@@ -100,6 +102,10 @@ int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
         return FAIL;
     }
 
+    auto end = std::chrono::steady_clock::now();
+    auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
+    std::cout << "CPU time: " << elapsed << " us\n";
+    
     return OK;
 }
 

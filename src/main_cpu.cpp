@@ -36,14 +36,14 @@ void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
 }
 
 int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
+    auto start = std::chrono::steady_clock::now();
+    
     const uint32_t ChannelCount = 4; //RGBA
     const uint32_t size = w * h * ChannelCount;
     uint8_t *outputPixels = new uint8_t[size];
 
     memcpy(outputPixels, pixels, size);
     const int stride = w * ChannelCount;
-
-    auto start = std::chrono::steady_clock::now();
 
     for(int j = 0; j < h ;j++){
         for(int i = 0 ; i < w; i++){
