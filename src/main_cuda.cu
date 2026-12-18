@@ -2,6 +2,7 @@
 #include <string>
 
 #define STB_IMAGE_IMPLEMENTATION
+#pragma nv_diag_suppress 550
 #include "stb_image.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -26,32 +27,6 @@ uint8_t *ReadImage(std::string &path,uint32_t &imageWidth, uint32_t &imageHeight
     return pixels; 
 }
 
-__global__ void cudaProcess(const uint32_t width, const uint32_t height, uint8_t *pixels, uint32_t N){
-    
-}
-
-int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
-    const uint32_t channelCount = 4;
-    const uint32_t size = w * h * channelCount;
-
-
-    // memcpy(outputPixels, pixels, size);
-    // const int stride = w * STBI_rgb_alpha;
-
-    // auto start = std::chrono::steady_clock::now();
-    
-    // //TODO cuda Kernel
-
-    // auto end = std::chrono::steady_clock::now();
-    // auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
-    // std::cout << "GPU cost time: " << elapsed << " us\n";
-
-    // stbi_write_png("output.png", w, h, STBI_rgb_alpha, outputPixels, stride);
-
-    // delete[] outputPixels;
-    return OK;
-}
-
 void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
     if(pixels == nullptr){
         return;
@@ -59,6 +34,53 @@ void WritePixelToPngFile(uint8_t *pixels ,const uint32_t w, const uint32_t h){
 
     const int stride = w * STBI_rgb_alpha;
     stbi_write_png("output.png", w, h, STBI_rgb_alpha, pixels, stride);
+}
+
+__global__ void cudaGrayFilter(const uint32_t width, const uint32_t height, uint32_t *pixels){
+    const uint32_t N = width * height;
+    for(size_t i = 0 ; i < N ; i++){
+        const uint32_t rgba = pixels[i];
+
+        uint8_t r = (rgba >> 24) & 0xFF;
+        uint8_t g = (rgba >> 16) & 0xFF;
+        uint8_t b = (rgba >> 8) & 0xFF;
+        uint8_t a = (rgba) & 0xFF;
+
+        uint32_t gray = static_cast<uint32_t>(
+            0.299f * r +
+            0.587f * g +
+            0.114f * b + 0.5f
+        );
+
+        pixels[i] = (gray << 24)|(gray << 16)|(gray << 8)|a;
+    }//end for i
+}
+
+int ProcessImageCPU(uint8_t *pixels ,const uint32_t w, const uint32_t h){
+    const uint32_t channelCount = 4;
+    const uint32_t byteSize = w * h * channelCount; //总字节空间数
+
+    uint32_t *devicePixels;
+    auto ret = cudaMalloc(&devicePixels, byteSize);
+    if(ret != cudaSuccess){
+        std::cerr << "cuda malloc failed\n";
+        return FAIL;
+    }
+
+    ret = cudaMemcpy(devicePixels, pixels, byteSize, cudaMemcpyHostToDevice);
+    if(ret != cudaSuccess){
+        std::cerr << "cuda memory copy failed\n";
+        return FAIL;
+    }
+
+    dim3 gridDim = {1,1,1};
+    dim3 blockDim = {1,1,1};
+    
+    cudaGrayFilter<<<gridDim, blockDim>>>(w,h, devicePixels);
+    cudaDeviceSynchronize();
+
+    ret = cudaMemcpy(pixels, devicePixels, byteSize, cudaMemcpyDeviceToHost);
+    return OK;
 }
 
 int main(int argc , char *argv[]){
@@ -74,6 +96,7 @@ int main(int argc , char *argv[]){
 
     ProcessImageCPU(pixels, width,height);
 
+    WritePixelToPngFile(pixels, width, height);
     stbi_image_free(pixels);
     return 0;
 }
